@@ -746,13 +746,27 @@ async function saveSite(){
   btn.textContent = '送信中…';
 
   const hasFiles = photoSlots.some(p => p.data) || docFiles.length > 0;
+  // 工期を変えたときは、事務所へ自動で知らせる(工事予定表・掲示板を直してもらうため)。
+  // 現場作業員が直すことが多いので、だれが直したか分かるよう名前を送る(2026-12-10)
+  const orig = editingName ? (sites.find(x => x.name === editingName) || {}) : null;
+  const termChanged = !!orig && ((orig.startDate || '') !== document.getElementById('g-start').value
+                              || (orig.endDate || '') !== document.getElementById('g-end').value);
+  if(termChanged && !chatAuthorName){
+    const who = prompt('工期の変更を事務所に知らせます。お名前を入力してください');
+    if(who && who.trim()){
+      chatAuthorName = who.trim();
+      localStorage.setItem('genba-chat-author', chatAuthorName);
+    }
+  }
   const success  = hasFiles ? await saveSiteWithFiles(name) : await saveSiteTextOnly(name);
 
   btn.disabled    = false;
   btn.textContent = editingName ? '💾 更新する' : '💾 登録する';
 
   if(success){
-    showToast(renaming ? '✅ 現場名を変更しました' : editingName ? '✅ 更新しました' : '✅ 登録しました');
+    showToast(renaming ? '✅ 現場名を変更しました'
+            : termChanged ? '✅ 更新しました（工期の変更を事務所に知らせます）'
+            : editingName ? '✅ 更新しました' : '✅ 登録しました');
     closeForm();
     loadSites();
   }
@@ -768,7 +782,8 @@ async function saveSiteTextOnly(name){
     startDate:   document.getElementById('g-start').value,
     endDate:     document.getElementById('g-end').value,
     manager:     document.getElementById('g-manager').value.trim(),
-    note:        document.getElementById('g-note').value.trim()
+    note:        document.getElementById('g-note').value.trim(),
+    editor:      chatAuthorName   // 工期を直した人(事務所への知らせに使う)
   };
   if(editingName) params.oldName = editingName;
   const p = new URLSearchParams(params);
@@ -801,7 +816,8 @@ async function saveSiteWithFiles(name){
     manager:     document.getElementById('g-manager').value.trim(),
     note:        document.getElementById('g-note').value.trim(),
     photos:      photoSlots.filter(p => p.data).map(p => ({ data: p.data, caption: p.caption })),
-    docs:        docFiles.map(f => ({ name: f.name, type: f.type, data: f.data }))
+    docs:        docFiles.map(f => ({ name: f.name, type: f.type, data: f.data })),
+    editor:      chatAuthorName   // 工期を直した人(事務所への知らせに使う)
   };
   if(editingName) payload.oldName = editingName;
 
