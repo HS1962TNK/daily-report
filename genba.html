@@ -737,10 +737,10 @@ function clearForm(){
 
 // ─────────────────────────────────────────
 // 工期を直すときの案内(2026-12-10)
-// 掲示板に出ている2か月の中の日なら、作業日報の「📅 工期の修正をする」から直してもらう
+// 掲示板に出ている2か月と、工事予定表に先の月のシートがある月(2026-12-10 案B)の中の日なら、作業日報の「📅 工期の修正をする」から直してもらう
 // (掲示板・工事予定表にも自動で入るため)。それより先・過ぎた日はここで直す(事務所にメールが届く)。
 // ─────────────────────────────────────────
-let boardMonths = null;   // { left:'2026-12', right:'2027-01' }
+let boardMonths = null;   // { left:'2026-12', right:'2027-04' }(right は工事予定表の先の月まで)
 function ymOf(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
 function defaultBoardMonths(){
   const now = new Date();
@@ -749,7 +749,7 @@ function defaultBoardMonths(){
 async function loadBoardMonths(site){
   try {
     const j = await fetch(GAS_URL + '?action=getSchedule&site=' + encodeURIComponent(site), { cache: 'no-store' }).then(r => r.json());
-    if(j && j.leftYM && j.rightYM){ boardMonths = { left: j.leftYM, right: j.rightYM }; updateTermHint(); }
+    if(j && j.leftYM && j.rightYM){ boardMonths = { left: j.leftYM, right: [j.rightYM].concat(j.laterYMs || []).sort().pop() }; updateTermHint(); }
   } catch(e){ /* 取れなければ今月・来月で判断する */ }
 }
 function todayStr(){
@@ -757,7 +757,7 @@ function todayStr(){
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 function monthLabel(ym){ return Number(ym.slice(5, 7)) + '月'; }
-// 工期の変わった日がすべて「掲示板の2か月の中で、今日以降」なら true(作業日報の工期の修正で直せる)
+// 工期の変わった日がすべて「作業日報で直せる月(掲示板の2か月＋工事予定表の先の月)の中で、今日以降」なら true(作業日報の工期の修正で直せる)
 function termFitsBoard(){
   if(!editingName) return false;
   const orig = sites.find(x => x.name === editingName) || {};
@@ -777,15 +777,15 @@ function updateTermHint(){
   const changed = (orig.startDate || '') !== document.getElementById('g-start').value
                || (orig.endDate || '') !== document.getElementById('g-end').value;
   const bm = boardMonths || defaultBoardMonths();
-  const months = monthLabel(bm.left) + '・' + monthLabel(bm.right);
+  const months = monthLabel(bm.left) + '〜' + monthLabel(bm.right);
   el.style.display = 'block';
   if(changed && termFitsBoard()){
     el.style.background = '#FFF3E0'; el.style.color = '#8A4B00'; el.style.border = '1px solid #F5B971';
-    el.innerHTML = '⚠️ この工期は掲示板の工程表（' + months + '）の中です。<b>作業日報の「📅 工期の修正をする」</b>から直してください。'
+    el.innerHTML = '⚠️ この工期は工程表に出ている月（' + months + '）の中です。<b>作業日報の「📅 工期の修正をする」</b>から直してください。'
                  + '掲示板の工程表と工事予定表にも自動で入ります。<br><a href="index.html" style="color:#1B3A6B;font-weight:bold">→ 作業日報を開く</a>';
   } else if(changed){
     el.style.background = '#EEF3FB'; el.style.color = '#1B3A6B'; el.style.border = '1px solid #C5D5EE';
-    el.innerHTML = 'ℹ️ 掲示板の工程表（' + months + '）より先、または過ぎた日の変更なので、ここで直してください。保存すると事務所に知らせます。';
+    el.innerHTML = 'ℹ️ 工程表に出ている月（' + months + '）より先、または過ぎた日の変更なので、ここで直してください。保存すると事務所に知らせます。';
   } else {
     el.style.background = '#F5F5F5'; el.style.color = '#666'; el.style.border = '1px solid #E5E5E5';
     el.innerHTML = '💡 工期を ' + months + ' の中で変えるときは、作業日報の<b>「📅 工期の修正をする」</b>から直すと、掲示板の工程表と工事予定表にも自動で入ります。'
@@ -805,7 +805,7 @@ async function saveSite(){
   const renaming = editingName && name !== editingName;
   if(renaming && !confirm('現場名を変更します。\n\n「' + editingName + '」\n　↓\n「' + name + '」\n\n日報・写真フォルダ・チャット・作業員配置表も新しい名前になります。\n掲示板用工程表・工事予定表(Excel)は、会社PCが動いていれば5分ほどで新しい名前になります。\n\nよろしいですか?')) return;
   // 掲示板の2か月の中の工期は、作業日報の「工期の修正をする」から直してもらう(工程表にも自動で入るため。2026-12-10 案A)
-  if(termFitsBoard() && !confirm('この工期は掲示板の工程表に出ている月の中です。\n\n作業日報の「📅 工期の修正をする」から直すと、掲示板の工程表と工事予定表にも自動で入ります（おすすめ）。\n\nここで保存すると工期だけが変わり、事務所が工事予定表を直すことになります。\n\nこのまま保存しますか?')) return;
+  if(termFitsBoard() && !confirm('この工期は作業日報の「工期の修正をする」で直せる月の中です。\n\n作業日報の「📅 工期の修正をする」から直すと、掲示板の工程表と工事予定表にも自動で入ります（おすすめ）。\n\nここで保存すると工期だけが変わり、事務所が工事予定表を直すことになります。\n\nこのまま保存しますか?')) return;
 
   const btn = document.getElementById('save-btn');
   btn.disabled    = true;

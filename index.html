@@ -98,6 +98,8 @@ input[type=range]{width:100%;accent-color:#185FA5}
 .sc-day.sun{color:#c0392b}
 .sc-day.A{background:#e53935;border-color:#e53935;color:#fff}
 .sc-day.B{background:#43a047;border-color:#43a047;color:#fff}
+.sc-day.P{background:#5c6bc0;border-color:#5c6bc0;color:#fff}
+.sc-month small{font-size:11px;font-weight:400;color:#666;margin-left:4px}
 .sc-day.past.A{background:#f2b1b0;border-color:#f2b1b0}
 .sc-day.past.B{background:#a9d4ab;border-color:#a9d4ab}
 .sc-day.chg{box-shadow:0 0 0 2.5px #f39c12 inset}
@@ -1003,6 +1005,8 @@ function closePhotoZoom(){
 // 掲示板用工程表と工事予定表.xlsm(人数)に自動で反映し、現場マスターの工期も更新する。
 // 表示している工程は、反映スクリプトが最後に読み込んだ掲示板用工程表の写し。
 // 緑(機械)は台数が限られているので、台数分使われている日は緑を選べないようにしている(GAS側でも拒否)。
+// 2026-12-10(案B): 掲示板より後の月(工事予定表にシートがある月=laterYMs)も表示し、日の追加・削除・人数を変えられる。
+// その月は工事予定表の人数だけに入る(赤・緑は無いので「予定」(青)で表示し、なし⇔予定で切り替える)。掲示板には月送りのとき赤で出る。
 let scSite='';
 let scData=null;      // getScheduleの応答
 let scEdits={};       // 日付 → 'A'|'B'|''(写しと違う日だけ)
@@ -1046,6 +1050,8 @@ async function loadSchedule(){
     $('sc-body').innerHTML='<div class="pv-empty">読み込みに失敗しました<br>電波の良い場所で🔄を押してもう一度お試しください</div>';
   }
 }
+function scIsLater(d){ return (scData.laterYMs||[]).indexOf(d.substring(0,7))>=0; }
+function scLabel(d,m){ return m && scIsLater(d) ? '予定' : SC_LABEL[m||'']; }
 function scMark(d){ return scHas(scEdits,d) ? scEdits[d] : (scData.marks[d]||''); }
 function scIsAdded(d){ return !scData.marks[d] && !!scMark(d); }
 // 表示する人数: 人数を変えた日はその人数、足した日は個別の人数か下の「追加した日の人数」、それ以外は写しの人数
@@ -1089,7 +1095,8 @@ function tapScheduleDay(d){
   }
   const cur=scMark(d);
   let next=cur===''?'A':(cur==='A'?'B':'');   // 掲示板用工程表のクリックと同じ順(なし→赤→緑→なし)
-  if(next==='B' && (scData.marks[d]||'')!=='B' && scGreenFull(d)){
+  if(scIsLater(d)) next=cur?'':'A';            // 先の月は なし⇔予定
+  else if(next==='B' && (scData.marks[d]||'')!=='B' && scGreenFull(d)){
     next='';
     toast('⚠️ '+scDateLabel(d)+'は緑(機械)が'+scData.machines+'台とも使われています');
   } else if(cur && !scCountHint){
@@ -1101,18 +1108,18 @@ function tapScheduleDay(d){
   if(!next) delete scCounts[d];   // 外した日の人数は消える
   renderSchedule();
 }
-function scMonthHtml(ym){
+function scMonthHtml(ym,later){
   const [y,m]=ym.split('-').map(Number);
   const first=new Date(y,m-1,1).getDay();
   const days=new Date(y,m,0).getDate();
-  let h=`<div class="sc-month">${y}年${m}月</div><div class="sc-grid">`;
+  let h=`<div class="sc-month">${y}年${m}月${later?'<small>（工事予定表。掲示板には月送りで出ます）</small>':''}</div><div class="sc-grid">`;
   h+=['日','月','火','水','木','金','土'].map(w=>`<div class="sc-wd">${w}</div>`).join('');
   for(let i=0;i<first;i++) h+='<div class="sc-empty"></div>';
   for(let day=1;day<=days;day++){
     const d=ym+'-'+String(day).padStart(2,'0');
     const mk=scMark(d);
     const cls=['sc-day'];
-    if(mk) cls.push(mk);
+    if(mk) cls.push(later?'P':mk);
     if(d<scData.today) cls.push('past');
     if(new Date(y,m-1,day).getDay()===0) cls.push('sun');
     if(scHas(scEdits,d)||scHas(scCounts,d)) cls.push('chg');
@@ -1126,7 +1133,7 @@ function scMonthHtml(ym){
 }
 function scReqHtml(r){
   const st={'未反映':['st-wait','反映待ち'],'反映済':['st-done','反映済み'],'却下':['st-ng','反映できず'],'取消':['st-cancel','取消']}[r.state]||['st-cancel',r.state];
-  const ch=r.changes.map(c=>scDateLabel(c.date)+' '+(c.from===c.to?SC_LABEL[c.to]:SC_LABEL[c.from]+'→'+SC_LABEL[c.to])+(c.count?'('+(c.from&&c.prevCount?c.prevCount+'→':'')+c.count+'人)':'')).join('、');
+  const ch=r.changes.map(c=>scDateLabel(c.date)+' '+(c.from===c.to?scLabel(c.date,c.to):scLabel(c.date,c.from)+'→'+scLabel(c.date,c.to))+(c.count?'('+(c.from&&c.prevCount?c.prevCount+'→':'')+c.count+'人)':'')).join('、');
   return `<div class="sc-req">${r.state==='未反映'?`<button onclick="cancelScheduleReq('${esc(r.id)}')">取り消す</button>`:''}
     <span class="st ${st[0]}">${st[1]}</span>${esc(r.receivedAt)}　${esc(r.requester)}<br>${esc(ch)}
     ${r.note?'<br>メモ: '+esc(r.note):''}${r.resolveMemo?'<br>'+(r.state==='却下'?'理由: ':'')+esc(r.resolveMemo):''}</div>`;
@@ -1134,7 +1141,7 @@ function scReqHtml(r){
 function scChangeLine(d){
   const j=scData, from=j.marks[d]||'', to=scMark(d);
   let s=scDateLabel(d)+'　';
-  s+= from===to ? SC_LABEL[to] : `${SC_LABEL[from]} → <b>${SC_LABEL[to]}</b>${!from?'（追加）':(!to?'（外す）':'')}`;
+  s+= from===to ? scLabel(d,to) : `${scLabel(d,from)} → <b>${scLabel(d,to)}</b>${!from?'（追加）':(!to?'（外す）':'')}`;
   if(to && scHas(scCounts,d)) s+=`　人数 ${from&&j.counts[d]!==undefined?j.counts[d]+'人 → ':''}<b>${scCounts[d]}人</b>`;
   return s;
 }
@@ -1146,7 +1153,7 @@ function renderSchedule(){
   }
   const pending=j.requests.filter(r=>r.state==='未反映').length;
   const changes=scChangedDates();
-  let h=`<div class="sc-info">掲示板の工程表（${esc(j.syncedAt)} 時点）です。変えたら下の「変更を依頼する」を押してください。会社のPCが<b>10分ほどで</b>掲示板の工程表と工事予定表に反映します。</div>`;
+  let h=`<div class="sc-info">掲示板の工程表（${esc(j.syncedAt)} 時点）です。変えたら下の「変更を依頼する」を押してください。会社のPCが<b>10分ほどで</b>掲示板の工程表と工事予定表に反映します。${(j.laterYMs||[]).length?'3か月目からは工事予定表に入り、掲示板には月送りのときに赤で出ます。':''}</div>`;
   if(!j.onBoard) h+='<div class="sc-list">この現場はまだ掲示板の工程表に載っていません。日をタップして依頼すると、空いている枠に追加されます。</div>';
   if(pending) h+=`<div class="sc-list">⏳ 反映待ちの依頼が${pending}件あります（下の「この現場の依頼」）。</div>`;
   const mc=(m,l)=>`<button type="button" class="pv-chip${scMode===m?' active':''}" onclick="setScheduleMode('${m}')">${l}</button>`;
@@ -1154,8 +1161,8 @@ function renderSchedule(){
   h+= scMode==='count'
     ? '<div class="sc-info">赤か緑の日をタップすると、その日の人数を入れられます。</div>'
     : '<div class="sc-info">日をタップすると <b>なし→赤→緑→なし</b> の順に変わります。</div>';
-  h+=`<div class="sc-legend"><span><i style="background:#e53935"></i>赤</span><span><i style="background:#43a047"></i>緑（機械）</span><span><i style="box-shadow:0 0 0 2.5px #f39c12 inset;background:#fff"></i>変更した日</span>${j.machines>0?`<span>緑の日は「全現場の緑/機械${j.machines}台」</span>`:''}</div>`;
-  h+=scMonthHtml(j.leftYM)+scMonthHtml(j.rightYM);
+  h+=`<div class="sc-legend"><span><i style="background:#e53935"></i>赤</span><span><i style="background:#43a047"></i>緑（機械）</span>${(j.laterYMs||[]).length?'<span><i style="background:#5c6bc0"></i>予定（3か月目から）</span>':''}<span><i style="box-shadow:0 0 0 2.5px #f39c12 inset;background:#fff"></i>変更した日</span>${j.machines>0?`<span>緑の日は「全現場の緑/機械${j.machines}台」</span>`:''}</div>`;
+  h+=scMonthHtml(j.leftYM)+scMonthHtml(j.rightYM)+(j.laterYMs||[]).map(ym=>scMonthHtml(ym,true)).join('');
   h+='<div class="sec-title" style="margin-top:14px">変更の内容</div>';
   h+= changes.length ? '<div class="sc-list">'+changes.map(scChangeLine).join('<br>')+'</div>' : '<div class="sc-info">まだ変更はありません。</div>';
   const rep=($('sc-requester')&&$('sc-requester').value.trim())||$('f-rep').value.trim()||(()=>{try{return localStorage.getItem('sc-requester')||'';}catch(e){return '';}})();
