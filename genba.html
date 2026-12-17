@@ -35,6 +35,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .btn-files{padding:9px 12px;background:#fff;color:#7c3aed;border:1.5px solid #c4b5fd;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer}
 .btn-edit-s{padding:9px 12px;background:#fff;color:#374151;border:1.5px solid #e5e7eb;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer}
 .btn-del-s{padding:9px 12px;background:#fff;color:#ef4444;border:1.5px solid #fca5a5;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer}
+.map-box{margin-top:8px}
+.map-btns{display:flex;gap:6px;flex-wrap:wrap}
+.map-btns button{padding:6px 10px;background:#fff;border:1.5px solid #e5e7eb;border-radius:8px;font-size:12px;font-weight:600;color:#374151;cursor:pointer}
+.map-btns .btn-map-toggle{color:#1d6fcf;border-color:#93c5fd}
+.map-frame{margin-top:6px;border-radius:8px;overflow:hidden;border:1px solid #e5e7eb}
+.map-frame iframe{display:block;width:100%;height:220px;border:0}
 .file-count-badge{display:inline-flex;align-items:center;gap:3px;font-size:11px;color:#7c3aed;background:#f5f3ff;padding:2px 8px;border-radius:20px;font-weight:600;margin-top:4px;margin-right:4px}
 .empty-state{text-align:center;padding:48px 20px;color:#9ca3af}
 .empty-icon{font-size:48px;margin-bottom:12px}
@@ -508,6 +514,15 @@ function renderSites(){
         ${(s.startDate||s.endDate) ? `<br><span>📅 ${s.startDate||''}〜${s.endDate||''}</span>` : ''}
         ${s.note      ? `<br><span>📝 ${esc(s.note)}</span>` : ''}
       </div>
+      ${s.address ? `<div class="map-box" data-addr="${esc(s.address)}">
+        <div class="map-btns">
+          <button class="btn-map-toggle" onclick="toggleSiteMap(this)">🗺️ 地図を表示</button>
+          <button onclick="openNearby(this,'コインパーキング')">🅿️ 駐車場</button>
+          <button onclick="openNearby(this,'公衆トイレ')">🚻 トイレ</button>
+          <button onclick="openNearby(this,'コンビニ')">🏪 コンビニ</button>
+        </div>
+        <div class="map-frame" style="display:none"></div>
+      </div>` : ''}
       ${hasFiles ? `<div style="margin-top:6px">
         ${photoCount > 0 ? `<span class="file-count-badge">📷 写真 ${photoCount}枚</span>` : ''}
         ${docCount   > 0 ? `<span class="file-count-badge">📄 書類 ${docCount}件</span>`  : ''}
@@ -529,6 +544,31 @@ function renderSites(){
       </div>
     </div>`;
   }).join('');
+}
+
+// ─────────────────────────────────────────
+// 所在地の地図・周辺検索(Googleマップ、APIキー不要)
+// ─────────────────────────────────────────
+function toggleSiteMap(btn){
+  const box   = btn.closest('.map-box');
+  const frame = box.querySelector('.map-frame');
+  if(frame.style.display === 'none'){
+    if(!frame.firstChild){
+      const q = encodeURIComponent(box.dataset.addr);
+      frame.innerHTML = `<iframe src="https://maps.google.com/maps?q=${q}&z=16&output=embed" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>`;
+    }
+    frame.style.display = '';
+    btn.textContent = '🗺️ 地図を閉じる';
+  } else {
+    frame.style.display = 'none';
+    btn.textContent = '🗺️ 地図を表示';
+  }
+}
+
+function openNearby(btn, keyword){
+  const addr = btn.closest('.map-box').dataset.addr;
+  const q = encodeURIComponent(keyword + ' near ' + addr);
+  window.open('https://www.google.com/maps/search/?api=1&query=' + q, '_blank');
 }
 
 function goToDiary(name){
